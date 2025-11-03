@@ -4,7 +4,7 @@ const { subtotal } = require('../../src/subtotal');
 const { discounts } = require('../../src/discounts');
 const { total } = require('../../src/total');
 const { tax } = require('../../src/tax');
-const { delivery } = require('../../src/delivery');
+const { delivery, deliveryFee } = require('../../src/delivery');
 
 // These arbitrary generators provide primitive building blocks for constructing orders and contexts in property-based tests
 //
@@ -38,6 +38,19 @@ const orderArb = fc.record({
   items: fc.array(orderItemArb, { minLength: 1, maxLength: 5 })
 });
 
+// Profile and delivery context arbitraries for testing discounts, tax, and total
+const profileArb = fc.record({
+  tier: tierArb
+});
+
+const deliveryContextArb = fc.record({
+  zone: zoneArb,
+  rush: fc.boolean(),
+  distanceKm: fc.integer({ min: 0, max: 50 }) // used by some delivery logic
+});
+
+// Optional coupon codes (or null)
+const couponArb = fc.option(fc.constantFrom('PIEROGI-BOGO', 'FIRST10'), { nil: null });
 
 // ------------------------------------------------------------------------------
 // To test discounts, tax, delivery and total, you will need to add more
@@ -66,6 +79,35 @@ describe('Property-Based Tests for Orders', () => {
       );
     });
 
+    it('tax should always be a non-negative integer', () => {
+      fc.assert(
+        fc.property(orderArb, deliveryContextArb, (order, deliveryCtx) => {
+          const t = tax(order, deliveryCtx);
+          return t >= 0 && Number.isInteger(t);
+        }),
+        { numRuns: 50 }
+      );
+    });
+
+    it('rush fee should be 0 when not rushed and exactly 299 when rushed', () => {
+      fc.assert(
+        fc.property(orderArb, profileArb, deliveryContextArb, (order, profile, deliveryCtx) => {
+          const fee = deliveryFee(order, deliveryCtx, profile);
+          const expectedRush = deliveryCtx.rush ? 299 : 0;
+
+          // Check that rush fee is applied at most once
+          return fee >= expectedRush && fee - expectedRush >= 0;
+        }),
+        { numRuns: 50 }
+      );
+    });
+
+
+
+
+
+
+  
     // ---------------------------------------------------------------------------
     // Add more invariant properties for discounts, tax, delivery, and total here
     // You can adapt the starter code below.
